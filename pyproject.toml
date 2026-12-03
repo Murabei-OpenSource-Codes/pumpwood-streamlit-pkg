@@ -1,6 +1,6 @@
 [project]
 name = "pumpwood-streamlit"
-version = "0.18.14-b.0"
+version = "0.18.15-b.0"
 description = "Package to deploy Streamlit at Pumpwood Systems"
 readme = "README.md"
 requires-python = ">=3.6"

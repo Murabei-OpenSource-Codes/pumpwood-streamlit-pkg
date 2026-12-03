@@ -23,8 +23,13 @@ class PumpwoodStreamlitRegister:
         SERVICE_URL = cls.TEMPLATE_SERVICE_URL\
             .format(dashboard_name=DASHBOARD_NAME)
 
+        # Register Service
+        logger.info("## Registering streamlit dashboard: [{}]", DASHBOARD_NAME)
+        logger.info("## Service URL: [{}]", SERVICE_URL)
+        logger.info("## Microservice Username: [{}]", MICROSERVICE_USERNAME)
+
         # Creating Microservice
-        print("## Log in PumpWoodMicroService")
+        logger.info("## Log in PumpWoodMicroService")
         try:
             microservice = PumpWoodMicroService(
                 name=MICROSERVICE_NAME, server_url=MICROSERVICE_URL,
@@ -37,10 +42,6 @@ class PumpwoodStreamlitRegister:
                 .format(microservice_username=MICROSERVICE_USERNAME)
             logger.error(msg)
             raise e
-
-        # Register Service
-        print("## Registering streamlit dashboard: [{}]".format(
-            DASHBOARD_NAME))
         try:
             service_object = microservice.save({
                 "model_class": "KongService",
