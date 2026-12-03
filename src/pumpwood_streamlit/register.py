@@ -7,6 +7,8 @@ from pumpwood_communication.microservices import PumpWoodMicroService
 class PumpwoodStreamlitRegister:
     """Class to help register dashboard on pumpwood routes."""
 
+    TEMPLATE_SERVICE_URL = "http://pumpwood-streamlit-{dashboard_name}:5000"
+
     @classmethod
     def run(cls):
         """Run Dashboard registering on Pumpwood routes."""
@@ -17,8 +19,9 @@ class PumpwoodStreamlitRegister:
         MICROSERVICE_PASSWORD = os.getenv("MICROSERVICE_PASSWORD")
 
         # Kong and Streamlit configs
-        SERVICE_URL = os.getenv("SERVICE_URL")
         DASHBOARD_NAME = os.getenv("DASHBOARD_NAME")
+        SERVICE_URL = cls.TEMPLATE_SERVICE_URL\
+            .format(dashboard_name=DASHBOARD_NAME)
 
         # Creating Microservice
         print("## Log in PumpWoodMicroService")

@@ -13,11 +13,242 @@ This packages help to deploy Streamlit Dashboard associated with Pumpwood
 based Systems registering routes at Kong for single end-point for all
 microservice.
 
-It implements an abstract class that should be inherited. When rendering the
-dashboard, it uses cookie `PumpwoodAuthorization` to get authentication
-token and validates if user is logged at Pumpwood Auth microservice. If
-authentication token is not valid, `authentication_error_page` is
-called to render unauthorized page.
+It implements an abstract class that should be inherited. Your dashboard
+must provide a `PumpwoodStreamlitDashboard` subclass with a
+`streamlit_auth` object and a `microservice` object. How the user
+proves identity depends on which authentication class you choose (see
+**Authentication** below).
+
+# Authentication
+
+Pumpwood Streamlit dashboards always validate the session against the
+Pumpwood Auth microservice before rendering `main_view()`. The package
+ships two concrete strategies. Pick **one** per application.
+
+| Strategy | Class | Where the token lives | Typical deployment |
+|----------|-------|----------------------|-------------------|
+| Shared Pumpwood login (cookie) | `StreamlitPumpwoodAuthentication` | Browser cookie `PumpwoodAuthorization` | User already logged into Pumpwood; Kong or the portal sets the cookie |
+| Dashboard login page | `StreamlitUserAuthentication` + `StreamlitUserAuthenticationLoginView` | Streamlit session state (`PumpwoodAuthorizationToken`) | Stand-alone Streamlit URL without portal cookies |
+
+Both strategies implement `StreamlitAuthenticationABC`:
+
+- `get_auth_header()` — builds the `Authorization` header sent to the API.
+- `check_if_logged(raise_error=True)` — asks `microservice.check_if_logged()`
+  whether the header is still valid.
+
+`PumpwoodStreamlitDashboard.run()` calls
+`self.streamlit_auth.check_if_logged()` with the default
+`raise_error=True`. If validation fails, it catches
+`PumpwoodStreamlitUnauthorizedException` and renders
+`authentication_error_page()` (override that method for a custom message).
+
+## Shared wiring (both strategies)
+
+Every dashboard app needs the same skeleton:
+
+1. **`PumpWoodMicroService`** — configured for your environment (base URL,
+   service user for registration scripts, etc.) via `pumpwood-communication`.
+2. **`streamlit_auth`** — instance of either
+   `StreamlitPumpwoodAuthentication` or `StreamlitUserAuthentication`,
+   constructed with that microservice.
+3. **Dashboard class** — subclass of `PumpwoodStreamlitDashboard` exposing
+   both as properties (often via a small `singletons.py` module).
+4. **`app.py`** — creates the dashboard and calls `dash_obj.run()`.
+
+Example `singletons.py` (adjust env vars and service name to your project):
+
+```python
+import os
+from pumpwood_communication.microservices import PumpWoodMicroService
+from pumpwood_streamlit.authentication import (
+    StreamlitPumpwoodAuthentication,
+    StreamlitUserAuthentication,
+)
+
+MICROSERVICE_URL = os.environ["MICROSERVICE_URL"]
+
+microservice = PumpWoodMicroService(
+    name="my-dashboard-ms",
+    server_url=MICROSERVICE_URL,
+)
+
+# Use ONE of the following lines (not both):
+
+streamlit_auth = StreamlitPumpwoodAuthentication(microservice=microservice)
+# streamlit_auth = StreamlitUserAuthentication(microservice=microservice)
+```
+
+Example minimal dashboard class:
+
+```python
+from pumpwood_streamlit.dashboard import PumpwoodStreamlitDashboard
+from singletons import microservice, streamlit_auth
+
+
+class Dashboard(PumpwoodStreamlitDashboard):
+    microservice = microservice
+    streamlit_auth = streamlit_auth
+
+    def set_page_config(self):
+        ...
+
+    def main_view(self):
+        ...
+```
+
+When you call backend endpoints from `main_view()`, pass the same header
+your auth object would produce, for example
+`auth_header=self.streamlit_auth.get_auth_header()`.
+
+## Option 1 — Token only (Pumpwood cookie)
+
+Use this when users reach the dashboard **after** authenticating in the
+Pumpwood ecosystem. The browser (or reverse proxy) already holds a session
+token in the **`PumpwoodAuthorization`** cookie.
+
+### How it works
+
+1. `StreamlitPumpwoodAuthentication.get_auth_header()` reads
+   `st.context.cookies["PumpwoodAuthorization"]`.
+2. If the cookie exists, the header becomes
+   `{"Authorization": "Token <cookie-value>"}` (the package adds the
+   `Token ` prefix).
+3. `check_if_logged()` forwards that header to the Auth microservice. If the
+   token is missing, expired, or revoked, validation fails.
+
+### What you implement
+
+- Set `streamlit_auth = StreamlitPumpwoodAuthentication(microservice=...)`.
+- Use the default `PumpwoodStreamlitDashboard.run()` — no login UI in the
+  dashboard.
+- Ensure Kong / the portal / your IdP flow sets `PumpwoodAuthorization` on
+  requests to the Streamlit app host (same-site or configured cookie domain).
+
+### When validation fails
+
+The default path shows `authentication_error_page()` (a short “log in again”
+title). Users must re-authenticate in the **portal**, not inside Streamlit,
+because this mode does not collect username and password.
+
+### Local development without cookies
+
+For local runs only, you may set:
+
+- `DEBUG_AUTHORIZATION_TOKEN` — full header value, e.g.
+  `Token your-dev-token-here` (passed through as `Authorization` unchanged).
+- Do **not** set this when `DEPLOY=TRUE` (production guard raises
+  `PumpwoodStreamlitConfigException`).
+
+## Option 2 — Login page (username and password)
+
+Use this when the Streamlit app is opened **directly** (no Pumpwood cookie).
+Users sign in on a form inside the app; the token is stored in Streamlit
+session state for later reruns.
+
+### How it works
+
+1. `StreamlitUserAuthentication` stores the logged-in header in state key
+   `PumpwoodAuthorizationToken` via `StateManager`.
+2. `StreamlitUserAuthenticationLoginView.render()` draws the login form
+   (logo, username, password, **Entrar** button).
+3. On **Entrar**, `login_on_click()` builds a temporary
+   `PumpWoodMicroService` with the typed credentials, calls `login()`, reads
+   `get_auth_header()["auth_header"]`, and persists it with
+   `streamlit_auth.set_auth_header(...)`.
+4. On the next run, `get_auth_header()` returns that dict and
+   `check_if_logged()` validates it like the cookie mode.
+
+### Required environment variables (login view)
+
+| Variable | Purpose |
+|----------|---------|
+| `MICROSERVICE_URL` | Base URL used by the login microservice client |
+| `LOGO_URL` | Image URL rendered above the form (optional branding) |
+
+`StreamlitUserAuthenticationLoginView` imports `streamlit_auth` from your
+app’s **`singletons`** module (same instance as on the dashboard class).
+
+### What you implement
+
+1. `streamlit_auth = StreamlitUserAuthentication(microservice=...)`.
+2. **Override `run()`** so unauthenticated users see the login page instead
+   of the generic error page. The default `run()` always raises on failed
+   login and then shows `authentication_error_page()`.
+
+Recommended pattern:
+
+```python
+import streamlit as st
+from pumpwood_communication.exceptions import PumpWoodException
+from pumpwood_streamlit.dashboard import PumpwoodStreamlitDashboard
+from pumpwood_streamlit.authentication import (
+    StreamlitUserAuthenticationLoginView,
+)
+from pumpwood_streamlit.exceptions import PumpwoodStreamlitUnauthorizedException
+from singletons import microservice, streamlit_auth
+
+
+class Dashboard(PumpwoodStreamlitDashboard):
+    microservice = microservice
+    streamlit_auth = streamlit_auth
+
+    def set_page_config(self):
+        st.set_page_config(page_title="My dashboard", layout="wide")
+
+    def run(self):
+        self.set_page_config()
+        self.set_style()
+        try:
+            if not self.streamlit_auth.check_if_logged(raise_error=False):
+                StreamlitUserAuthenticationLoginView.render()
+                return
+            self.main_view()
+        except PumpwoodStreamlitUnauthorizedException:
+            self.authentication_error_page()
+        except PumpWoodException as exc:
+            self.error_handler(exception=exc)
+
+    def main_view(self):
+        ...
+```
+
+After a successful login, Streamlit reruns; `check_if_logged()` should pass
+and `main_view()` runs. Wrong credentials set a Portuguese error message on
+the form (“Erro ao executar o login”).
+
+### Logout
+
+Call `streamlit_auth.logout()` to clear session state, or wire
+`StreamlitUserAuthenticationLoginView.logout_on_click` to a sidebar button
+(if you expose logout in the UI).
+
+### Local development
+
+The same `DEBUG_AUTHORIZATION_TOKEN` / `DEPLOY` rules apply as in cookie
+mode, bypassing the login form when the variable is set locally.
+
+## Choosing a strategy
+
+```text
+User arrives with PumpwoodAuthorization cookie?
+  yes → StreamlitPumpwoodAuthentication + default run()
+  no  → StreamlitUserAuthentication + LoginView + custom run()
+```
+
+You can customize `authentication_error_page()` in either mode—for example
+to link back to the corporate portal in cookie mode, or to explain session
+expiry in login-page mode.
+
+## Authentication-related environment variables
+
+| Variable | Applies to | Description |
+|----------|------------|-------------|
+| `MICROSERVICE_URL` | Login view, microservice client | Backend base URL |
+| `LOGO_URL` | Login view | Logo on the login screen |
+| `DEBUG_AUTHORIZATION_TOKEN` | Both (dev only) | Fixed `Authorization` header for local testing |
+| `DEPLOY` | Both | When `TRUE`, forbids `DEBUG_AUTHORIZATION_TOKEN` in production |
+
+See also `DEBUG_FILES_PATH` in the package docstring for state debugging.
 
 # Documentation Page
 You can check the doc page [here](https://murabei-opensource-codes.github.io/pumpwood-streamlit-pkg/pumpwood_streamlit.html).
