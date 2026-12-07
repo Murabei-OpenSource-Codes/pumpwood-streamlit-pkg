@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- `StreamlitUserAuthenticationLoginView.render()` and logout callbacks
+  require the app `streamlit_auth` instance (no import from `singletons`).
+- `StreamlitUserAuthenticationLoginView` is exported lazily from
+  `pumpwood_streamlit.authentication` to reduce circular imports when
+  defining app singletons.
+
+### Fixed
+- Circular import when `singletons.py` imports
+  `StreamlitUserAuthentication` from `pumpwood_streamlit.authentication`
+  while the login view imported `singletons` at module load.
+
 ## [0.18.12] - 2026-05-06
 ### Added
 - Add `URLParams` class in `query_params.py` to facilitate management

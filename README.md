@@ -158,15 +158,17 @@ session state for later reruns.
 4. On the next run, `get_auth_header()` returns that dict and
    `check_if_logged()` validates it like the cookie mode.
 
+Pass the dashboard’s `streamlit_auth` instance into
+`StreamlitUserAuthenticationLoginView.render(streamlit_auth=...)` and
+sidebar logout callbacks (`logout_on_click` with the same instance via
+`kwargs`).
+
 ### Required environment variables (login view)
 
 | Variable | Purpose |
 |----------|---------|
 | `MICROSERVICE_URL` | Base URL used by the login microservice client |
 | `LOGO_URL` | Image URL rendered above the form (optional branding) |
-
-`StreamlitUserAuthenticationLoginView` imports `streamlit_auth` from your
-app’s **`singletons`** module (same instance as on the dashboard class).
 
 ### What you implement
 
@@ -200,7 +202,8 @@ class Dashboard(PumpwoodStreamlitDashboard):
         self.set_style()
         try:
             if not self.streamlit_auth.check_if_logged(raise_error=False):
-                StreamlitUserAuthenticationLoginView.render()
+                StreamlitUserAuthenticationLoginView.render(
+                    streamlit_auth=self.streamlit_auth)
                 return
             self.main_view()
         except PumpwoodStreamlitUnauthorizedException:
@@ -220,7 +223,8 @@ the form (“Erro ao executar o login”).
 
 Call `streamlit_auth.logout()` to clear session state, or wire
 `StreamlitUserAuthenticationLoginView.logout_on_click` to a sidebar button
-(if you expose logout in the UI).
+with `kwargs={"streamlit_auth": self.streamlit_auth}` (if you expose logout
+in the UI).
 
 ### Local development
 
