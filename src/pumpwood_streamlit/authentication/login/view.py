@@ -1,10 +1,12 @@
 """Script para criação da tela de Login da aplicação."""
 import os
 import streamlit as st
-from singletons import streamlit_auth
 from pumpwood_streamlit.state_manager import StateManager
 from pumpwood_communication.microservices import PumpWoodMicroService
 from pumpwood_communication.exceptions import PumpWoodUnauthorized
+from pumpwood_streamlit.authentication.login.controller import (
+    StreamlitUserAuthentication,
+)
 
 
 LOGO_URL = os.getenv("LOGO_URL")
@@ -23,8 +25,15 @@ class StreamlitUserAuthenticationLoginView:
     STATE_LOGIN_BUTTON__ON_CHANGE = "loginview__login_button__on_change"
 
     @classmethod
-    def render(cls):
-        """Função para definição de login."""
+    def render(
+            cls,
+            streamlit_auth: StreamlitUserAuthentication) -> None:
+        """Render the login form.
+
+        Args:
+            streamlit_auth (StreamlitUserAuthentication):
+                Same auth instance wired on the dashboard class.
+        """
         logo_markdown = (
             '<div class="centered-image">'
             '<img src="{src}" alt="Logo"></div>')\
@@ -40,11 +49,22 @@ class StreamlitUserAuthenticationLoginView:
                     state=cls.STATE_ERROR_MSG, default_value=None)
                 if error_msg is not None:
                     st.markdown(error_msg, unsafe_allow_html=False)
-                st.button("Entrar", on_click=cls.login_on_click)
+                st.button(
+                    "Entrar",
+                    on_click=cls.login_on_click,
+                    kwargs={"streamlit_auth": streamlit_auth},
+                )
 
     @classmethod
-    def login_on_click(cls):
-        """Run when login button is pressed."""
+    def login_on_click(
+            cls,
+            streamlit_auth: StreamlitUserAuthentication) -> None:
+        """Run when login button is pressed.
+
+        Args:
+            streamlit_auth (StreamlitUserAuthentication):
+                Auth instance that persists the session token.
+        """
         username = StateManager.get_value(
             state=cls.STATE_USERNAME)
         password = StateManager.get_value(
@@ -70,6 +90,13 @@ class StreamlitUserAuthenticationLoginView:
             raise e
 
     @classmethod
-    def logout_on_click(cls):
-        """Run when login button is pressed."""
-        streamlit_auth.set_auth_header(auth_header=None)
+    def logout_on_click(
+            cls,
+            streamlit_auth: StreamlitUserAuthentication) -> None:
+        """Run when logout control is pressed.
+
+        Args:
+            streamlit_auth (StreamlitUserAuthentication):
+                Auth instance whose session token should be cleared.
+        """
+        streamlit_auth.logout()
