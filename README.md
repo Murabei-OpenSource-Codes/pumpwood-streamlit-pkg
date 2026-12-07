@@ -1,25 +1,98 @@
 # pumpwood-streamlit-pkg
-Python Package to deploy Streamlit Dashboards at Pumpwood Systems.
+
+Python package to deploy Streamlit dashboards on Pumpwood systems.
 
 <p align="center" width="60%">
   <img src="static_doc/sitelogo-horizontal.png" /> <br>
 
   <a href="https://en.wikipedia.org/wiki/Cecropia">
-    Pumpwood is a native brasilian tree
+    Pumpwood is a native Brazilian tree
   </a> which has a symbiotic relation with ants (Murabei)
 </p>
 
-This packages help to deploy Streamlit Dashboard associated with Pumpwood
-based Systems registering routes at Kong for single end-point for all
-microservice.
+## Objective and motivation
 
-It implements an abstract class that should be inherited. Your dashboard
-must provide a `PumpwoodStreamlitDashboard` subclass with a
-`streamlit_auth` object and a `microservice` object. How the user
-proves identity depends on which authentication class you choose (see
-**Authentication** below).
+Shared library for Pumpwood Streamlit dashboards: session validation
+against the Auth microservice, optional in-app login, shared state helpers,
+and a Kong registration script for dashboard routes.
 
-# Authentication
+### Why this exists
+
+Dashboard teams need the same auth, error handling, and Pumpwood API
+wiring without copying boilerplate into every repository.
+
+### How it is used
+
+Application repos subclass `PumpwoodStreamlitDashboard`, wire
+`microservice` and `streamlit_auth`, and call `run()` from `app.py`.
+Deploy images may run `PumpwoodStreamlitRegister` once to register the
+Kong service and route.
+
+### Scope
+
+Authentication strategies, dashboard base class, and registration live in
+this package. Business logic and charts stay in the consuming dashboard app.
+
+## Install
+
+Requires Python 3.6+ and `pumpwood-communication` (see `pyproject`).
+
+From a built wheel or internal index:
+
+```bash
+pip install pumpwood-streamlit
+```
+
+For local development against this repository:
+
+```bash
+pip install -e .
+```
+
+## Quick start
+
+`app.py`:
+
+```python
+from dashboard import Dashboard
+
+Dashboard().run()
+```
+
+`singletons.py` (cookie auth example — see **Authentication** for login
+page mode):
+
+```python
+import os
+from pumpwood_communication.microservices import PumpWoodMicroService
+from pumpwood_streamlit.authentication import StreamlitPumpwoodAuthentication
+
+microservice = PumpWoodMicroService(
+    name="my-dashboard-ms",
+    server_url=os.environ["MICROSERVICE_URL"],
+)
+streamlit_auth = StreamlitPumpwoodAuthentication(microservice=microservice)
+```
+
+`dashboard.py`:
+
+```python
+from pumpwood_streamlit.dashboard import PumpwoodStreamlitDashboard
+from singletons import microservice, streamlit_auth
+
+
+class Dashboard(PumpwoodStreamlitDashboard):
+    microservice = microservice
+    streamlit_auth = streamlit_auth
+
+    def set_page_config(self):
+        ...
+
+    def main_view(self):
+        ...
+```
+
+## Authentication
 
 Pumpwood Streamlit dashboards always validate the session against the
 Pumpwood Auth microservice before rendering `main_view()`. The package
@@ -254,22 +327,48 @@ expiry in login-page mode.
 
 See also `DEBUG_FILES_PATH` in the package docstring for state debugging.
 
-# Documentation Page
-You can check the doc page [here](https://murabei-opensource-codes.github.io/pumpwood-streamlit-pkg/pumpwood_streamlit.html).
+## Kong registration
 
-# Example
-Example using dashboard example made avaiable by Streamlit oficial
-website.
-```
+`PumpwoodStreamlitRegister.run()` registers the Streamlit service and Kong
+route using a service-user login. Typical use: init container or one-shot
+job in deploy.
+
+| Variable | Purpose |
+|----------|---------|
+| `MICROSERVICE_NAME` | Auth microservice client name |
+| `MICROSERVICE_URL` | Auth microservice base URL |
+| `MICROSERVICE_USERNAME` | Service user for registration |
+| `MICROSERVICE_PASSWORD` | Service user password |
+| `DASHBOARD_NAME` | Short name used in route and Kong metadata |
+| `SERVICE_URL` | Upstream URL Kong proxies to (Streamlit service) |
+
+Route path defaults to `/streamlit/{DASHBOARD_NAME}` (see
+`pumpwood_streamlit.register`).
+
+## Documentation
+
+Generated API reference:
+[murabei-opensource-codes.github.io/.../pumpwood_streamlit.html](https://murabei-opensource-codes.github.io/pumpwood-streamlit-pkg/pumpwood_streamlit.html)
+
+## Example
+
+US Population dashboard sample (from Streamlit’s public demo). The subclass
+must still expose `microservice` and `streamlit_auth` like **Quick start**.
+
+```python
 import os
 import streamlit as st
 import pandas as pd
 import altair as alt
 import plotly.express as px
 from pumpwood_streamlit.dashboard import PumpwoodStreamlitDashboard
+from singletons import microservice, streamlit_auth
 
 
 class Dashboard(PumpwoodStreamlitDashboard):
+    microservice = microservice
+    streamlit_auth = streamlit_auth
+
     def set_page_config(self):
         #######################
         # Page configuration
