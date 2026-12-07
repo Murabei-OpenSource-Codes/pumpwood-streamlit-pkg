@@ -7,7 +7,26 @@ from pumpwood_communication.microservices import PumpWoodMicroService
 class PumpwoodStreamlitRegister:
     """Class to help register dashboard on pumpwood routes."""
 
-    TEMPLATE_SERVICE_URL = "http://pumpwood-streamlit-{dashboard_name}:5000"
+    TEMPLATE_ROUTE_URL = "/streamlit/{dashboard_name}"
+    """Template route URL."""
+
+    TEMPLATE_SERVICE_NAME = "streamlit-{dashboard_name}"
+    """Template service URL."""
+
+    TEMPLATE_SERVICE_DESCRIPTION = "Streamlit Dashboard | {dashboard_name}"
+    """Template service URL."""
+
+    TEMPLATE_SERVICE_NOTES = "Streamlit Dashboard | {dashboard_name}"
+    """Template service URL."""
+
+    TEMPLATE_ROUTE_NAME = "streamlit-{dashboard_name}"
+    """Template service URL."""
+
+    TEMPLATE_ROUTE_DESCRIPTION = "Streamlit Dashboard | {dashboard_name}"
+    """Template service URL."""
+
+    TEMPLATE_ROUTE_NOTES = "Streamlit Dashboard | {dashboard_name}"
+    """Template service URL."""
 
     @classmethod
     def run(cls):
@@ -20,12 +39,13 @@ class PumpwoodStreamlitRegister:
 
         # Kong and Streamlit configs
         DASHBOARD_NAME = os.getenv("DASHBOARD_NAME")
-        SERVICE_URL = cls.TEMPLATE_SERVICE_URL\
-            .format(dashboard_name=DASHBOARD_NAME)
+        SERVICE_URL = os.getenv("SERVICE_URL")
+        ROUTE_URL = "/streamlit/" + DASHBOARD_NAME
 
         # Register Service
         logger.info("## Registering streamlit dashboard: [{}]", DASHBOARD_NAME)
         logger.info("## Service URL: [{}]", SERVICE_URL)
+        logger.info("## Route URL: [{}]", ROUTE_URL)
         logger.info("## Microservice Username: [{}]", MICROSERVICE_USERNAME)
 
         # Creating Microservice
@@ -46,31 +66,34 @@ class PumpwoodStreamlitRegister:
             service_object = microservice.save({
                 "model_class": "KongService",
                 'service_url': SERVICE_URL,
-                'service_name': "streamlit-" + DASHBOARD_NAME,
-                'description': "Streamlit Dashboard | " + DASHBOARD_NAME,
+                'service_name': cls.TEMPLATE_SERVICE_NAME.format(
+                    dashboard_name=DASHBOARD_NAME),
+                'description': cls.TEMPLATE_SERVICE_DESCRIPTION.format(
+                    dashboard_name=DASHBOARD_NAME),
                 'notes': (
-                    "Service to serve streamlit Dashboard" + DASHBOARD_NAME),
+                    cls.TEMPLATE_SERVICE_NOTES.format(
+                        dashboard_name=DASHBOARD_NAME)),
                 'dimensions': {
                     "microservice": "pumpwood-streamlit-dashboard",
                     "dashboard_name": DASHBOARD_NAME}})
         except Exception as e:
-            msg = ("Error when registering service: {service_url}")\
-                .format(service_url=SERVICE_URL)
-            logger.error(msg)
+            msg = "Error when registering service: {service_url}"
+            logger.error(msg, service_url=SERVICE_URL)
             raise e
 
-        route_url = "/streamlit/" + DASHBOARD_NAME
         try:
             route_object = {
                 "model_class": "KongRoute",
                 "service_id": service_object["pk"],
-                "route_url": route_url,
-                "route_name": "streamlit-" + DASHBOARD_NAME,
+                "route_url": ROUTE_URL,
+                "route_name": cls.TEMPLATE_ROUTE_NAME.format(
+                    dashboard_name=DASHBOARD_NAME),
                 "route_type": "datavis",
-                "description": (
-                    "Streamlit dashboard end-point: " + DASHBOARD_NAME),
+                "description": cls.TEMPLATE_ROUTE_DESCRIPTION.format(
+                    dashboard_name=DASHBOARD_NAME),
                 "notes": (
-                    "Streamlit dashboard end-point: " + DASHBOARD_NAME),
+                    cls.TEMPLATE_ROUTE_NOTES.format(
+                        dashboard_name=DASHBOARD_NAME)),
                 "dimensions": {
                     "microservice": "pumpwood-streamlit-dashboard",
                     "dashboard_name": DASHBOARD_NAME},
@@ -78,7 +101,6 @@ class PumpwoodStreamlitRegister:
                 "extra_info": {}}
             microservice.save(route_object)
         except Exception as e:
-            msg = ("Error when registering route: {route_url}")\
-                .format(route_url=route_url)
-            logger.error(msg)
+            msg = "Error when registering route: {route_url}"
+            logger.error(msg, route_url=ROUTE_URL)
             raise e
